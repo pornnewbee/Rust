@@ -1,0 +1,62 @@
+
+name: Build Rust Windows Client
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Download Rust Project
+        shell: pwsh
+        run: |
+          Invoke-WebRequest `
+            -Uri "https://github.com/pornnewbee/Rust/raw/refs/heads/main/broker-client-rust.zip" `
+            -OutFile "$env:RUNNER_TEMP\broker-client-rust.zip"
+
+      - name: Extract Rust Project
+        shell: pwsh
+        run: |
+          Expand-Archive `
+            -Path "$env:RUNNER_TEMP\broker-client-rust.zip" `
+            -DestinationPath "$env:GITHUB_WORKSPACE\source" `
+            -Force
+
+      - name: Locate Cargo.toml
+        shell: pwsh
+        run: |
+          $cargo = Get-ChildItem `
+            -Path "$env:GITHUB_WORKSPACE\source" `
+            -Filter Cargo.toml `
+            -Recurse |
+            Select-Object -First 1
+
+          if (-not $cargo) {
+            throw "Cargo.toml not found"
+          }
+
+          "PROJECT_DIR=$($cargo.Directory.FullName)" |
+            Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Release
+        run: cargo build --release
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: broker-client-windows-x64
+          path: ${{ env.PROJECT_DIR }}/target/release/broker-client.exe
+          if-no-files-found: error
+          retention-days: 30
